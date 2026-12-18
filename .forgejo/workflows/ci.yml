@@ -8,6 +8,7 @@ on:
 jobs:
   tests:
     runs-on: linux-amd64
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -32,3 +33,6 @@ jobs:
 
       - name: Replay/oracle regression tests
         run: uv run pytest tests
+
+      - name: Build distributions
+        run: uv build
