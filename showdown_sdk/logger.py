@@ -1,12 +1,7 @@
 import logging
 import re
-import traceback
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from pathlib import Path
-from queue import Empty, Queue
-from threading import Event, Lock, Thread
-from time import monotonic
 from types import TracebackType
 from typing import override
 
@@ -16,7 +11,6 @@ from showdown_sdk.exceptions import LoggingError
 
 
 TRACE = 5
-FILE_IO_FLUSH_INTERVAL = 0.1
 logging.addLevelName(TRACE, "TRACE")
 
 type ExcInfo = (
@@ -28,201 +22,7 @@ type ExcInfo = (
 )
 
 
-## Private helpers
-
-
-@dataclass(slots=True)
-class _FileIOCommand:
-    operation: Callable[[], None] | None
-    done: Event | None = None
-    error: BaseException | None = None
-
-
-class FileIOWorker:
-    """
-    Single worker thread responsible for BattleFileHandler disk operations.
-
-    Operations are processed FIFO, so a room close submitted after log writes
-    cannot overtake those writes.
-    """
-
-    def __init__(self) -> None:
-        self._queue: Queue[_FileIOCommand] = Queue()
-        self._thread: Thread | None = None
-        self._lock: Lock = Lock()
-        self._accepting: bool = False
-        self._errors: list[BaseException] = []
-        self._flush_targets: dict[int, Callable[[], None]] = {}
-
-    def register_flush_target(
-        self, target_id: int, operation: Callable[[], None]
-    ) -> None:
-        with self._lock:
-            self._flush_targets[target_id] = operation
-
-    def unregister_flush_target(self, target_id: int) -> None:
-        with self._lock:
-            self._flush_targets.pop(target_id, None)
-
-    def _flush_targets_sync(self) -> None:
-        with self._lock:
-            operations = tuple(self._flush_targets.values())
-
-        for operation in operations:
-            try:
-                operation()
-            except BaseException as error:  # noqa: BLE001
-                self._errors.append(error)
-                traceback.print_exception(error)
-
-    @property
-    def pending_count(self) -> int:
-        return self._queue.qsize()
-
-    @property
-    def is_running(self) -> bool:
-        with self._lock:
-            thread = self._thread
-            return self._accepting and thread is not None and thread.is_alive()
-
-    def start(self) -> None:
-        with self._lock:
-            if self._accepting:
-                return
-
-            if self._thread is not None and self._thread.is_alive():
-                raise LoggingError(
-                    "File I/O worker thread exists but is not accepting work"
-                )
-
-            self._errors.clear()
-            self._accepting = True
-            self._thread = Thread(
-                target=self._run, name="python-showdown-file-io"
-            )
-            self._thread.start()
-
-    def submit(self, operation: Callable[[], None]) -> None:
-        with self._lock:
-            if not self._accepting:
-                raise LoggingError("File I/O worker is not running")
-
-            thread = self._thread
-            if thread is None or not thread.is_alive():
-                raise LoggingError("File I/O worker thread is not alive")
-
-            self._queue.put(_FileIOCommand(operation))
-
-    def submit_and_wait(self, operation: Callable[[], None]) -> None:
-        done = Event()
-        command = _FileIOCommand(operation=operation, done=done)
-
-        with self._lock:
-            if not self._accepting:
-                raise LoggingError("File I/O worker is not running")
-
-            thread = self._thread
-            if thread is None or not thread.is_alive():
-                raise LoggingError("File I/O worker thread is not alive")
-
-            self._queue.put(command)
-
-        done.wait()
-
-        if command.error is not None:
-            raise LoggingError("File I/O operation failed") from command.error
-
-    def stop(self) -> None:
-        with self._lock:
-            if not self._accepting:
-                return
-
-            self._accepting = False
-            thread = self._thread
-
-            if thread is None:
-                raise LoggingError(
-                    "File I/O worker is marked running without a thread"
-                )
-
-            # FIFO sentinel. Every operation submitted before this point will
-            # finish before the worker exits.
-            self._queue.put(_FileIOCommand(None))
-
-        thread.join()
-
-        with self._lock:
-            self._thread = None
-
-        if self._errors:
-            raise LoggingError(
-                "File I/O worker encountered " + f"{len(self._errors)} error(s)"
-            ) from self._errors[0]
-
-    def _run(self) -> None:
-        next_flush = monotonic() + FILE_IO_FLUSH_INTERVAL
-
-        while True:
-            timeout = max(0.0, next_flush - monotonic())
-
-            try:
-                command = self._queue.get(timeout=timeout)
-            except Empty:
-                self._flush_targets_sync()
-                next_flush = monotonic() + FILE_IO_FLUSH_INTERVAL
-                continue
-
-            while True:
-                if command.operation is None:
-                    # Everything before the sentinel has already been processed.
-                    # Flush the remaining buffered data before exiting.
-                    self._flush_targets_sync()
-
-                    if command.done is not None:
-                        command.done.set()
-
-                    return
-
-                try:
-                    command.operation()
-
-                except BaseException as error:  # noqa:BLE001
-                    command.error = error
-                    self._errors.append(error)
-
-                    # Do not silently hide failures occurring on the worker.
-                    traceback.print_exception(error)
-
-                finally:
-                    if command.done is not None:
-                        command.done.set()
-
-                now = monotonic()
-
-                if now >= next_flush:
-                    self._flush_targets_sync()
-                    next_flush = now + FILE_IO_FLUSH_INTERVAL
-
-                # Drain everything already waiting without going back through
-                # Queue.get()'s blocking path for every individual log record.
-                try:
-                    command = self._queue.get_nowait()
-                except Empty:
-                    break
-
-
 ## Public API
-
-
-FILE_IO_WORKER = FileIOWorker()
-
-
-def start_file_io_worker() -> None:
-    FILE_IO_WORKER.start()
-
-
-def stop_file_io_worker() -> None:
-    FILE_IO_WORKER.stop()
 
 
 def log_trace(
@@ -249,7 +49,7 @@ class BattleFileHandler(logging.Handler):
     """
     Routes records containing `room_id` into one file per battle room.
 
-    Actual file creation, writes and room closes happen on FILE_IO_WORKER.
+    File creation, writes, and room closes are synchronous.
     """
 
     def __init__(
@@ -265,7 +65,6 @@ class BattleFileHandler(logging.Handler):
         self.filename: str | None = filename
         self.encoding: str = encoding
 
-        # Accessed only by FILE_IO_WORKER.
         self._handlers: dict[str, logging.FileHandler] = {}
 
         self._battle_handler_closed: bool = False
@@ -291,27 +90,10 @@ class BattleFileHandler(logging.Handler):
         if not room_id_value.startswith("battle-"):
             return
 
-        # Update this synchronously. Code reporting a failed battle may query
-        # the path before the worker has processed the corresponding record.
         self.last_path = self._path_for_room(room_id_value)
-
-        # A LogRecord can be passed through multiple handlers after this emit()
-        # returns. Give the worker its own shallow copy so later handlers cannot
-        # mutate the record while it is waiting in the queue.
-        # queued_record = copy(record)
-
-        # FILE_IO_WORKER.submit(
-        #    lambda: self._emit_sync(
-        #        room_id_value,
-        #        queued_record,
-        #    )
-        # )
         self._emit_sync(room_id_value, record)
 
     def _emit_sync(self, room_id: str, record: logging.LogRecord) -> None:
-        """
-        Runs exclusively on FILE_IO_WORKER.
-        """
         handler = self._handlers.get(room_id)
 
         if handler is None:
@@ -321,21 +103,13 @@ class BattleFileHandler(logging.Handler):
         handler.emit(record)
 
     def close_room(self, room_id: str) -> None:
-        """
-        Queue the close after all previously queued writes.
-
-        Because writes and closes use the same FIFO worker, this cannot close
-        the room's file before an earlier record has been written.
-        """
+        """Close the file associated with a battle room."""
         if self._battle_handler_closed:
             return
 
-        FILE_IO_WORKER.submit(lambda: self._close_room_sync(room_id))
+        self._close_room_sync(room_id)
 
     def _close_room_sync(self, room_id: str) -> None:
-        """
-        Runs exclusively on FILE_IO_WORKER.
-        """
         handler = self._handlers.pop(room_id, None)
 
         if handler is not None:
@@ -365,9 +139,6 @@ class BattleFileHandler(logging.Handler):
         return handler
 
     def _close_all_sync(self) -> None:
-        """
-        Runs either on FILE_IO_WORKER or after the worker has stopped.
-        """
         first_error: BaseException | None = None
 
         for handler in self._handlers.values():
@@ -390,16 +161,7 @@ class BattleFileHandler(logging.Handler):
         self._battle_handler_closed = True
 
         try:
-            if FILE_IO_WORKER.is_running:
-                # Queueing this behind all previous writes guarantees that
-                # nothing belonging to this handler is still pending when
-                # close() returns.
-                FILE_IO_WORKER.submit_and_wait(self._close_all_sync)
-            else:
-                # This is safe after stop_file_io_worker(), because stop()
-                # drains the FIFO queue before terminating the worker.
-                self._close_all_sync()
-
+            self._close_all_sync()
         finally:
             super().close()
 

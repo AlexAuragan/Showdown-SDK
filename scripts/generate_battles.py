@@ -32,13 +32,7 @@ from scripts.utils import (
     save_failed_battle,
     write_failure_outputs,
 )
-from showdown_sdk import (
-    TRACE,
-    LogManager,
-    create_battle_file_handler,
-    start_file_io_worker,
-    stop_file_io_worker,
-)
+from showdown_sdk import TRACE, LogManager, create_battle_file_handler
 from showdown_sdk.classes.client import Client
 from showdown_sdk.classes.combat_handler import MaxBasePowerCombatHandler
 from showdown_sdk.models.sdk import SampleTeamGenerator
@@ -269,7 +263,6 @@ async def run_format(
     if use_teams(fmt):
         team_generator = SampleTeamGenerator(TEAM_SEED)
 
-    start_file_io_worker()
     try:
         await asyncio.gather(*(client.connect() for client in clients))
 
@@ -334,7 +327,6 @@ async def run_format(
         print_results(fmt, t0, results, successful_battles, failed_battles)
 
     finally:
-        stop_file_io_worker()
         await asyncio.gather(
             *(client.close() for client in clients), return_exceptions=True
         )

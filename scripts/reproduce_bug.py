@@ -20,13 +20,7 @@ import traceback
 from pathlib import Path
 
 from scripts.utils import write_failure_outputs
-from showdown_sdk import (
-    TRACE,
-    LogManager,
-    create_battle_file_handler,
-    start_file_io_worker,
-    stop_file_io_worker,
-)
+from showdown_sdk import TRACE, LogManager, create_battle_file_handler
 from showdown_sdk.classes.client import Client
 from showdown_sdk.models.sdk import (
     BattleState,
@@ -115,8 +109,6 @@ async def main() -> None:
     client_1 = make_client("MIRROR", "client_1_raw.txt")
     client_2 = make_client("MIMIC", "client_2_raw.txt")
 
-    start_file_io_worker()
-
     try:
         await asyncio.gather(client_1.connect(), client_2.connect())
         await asyncio.gather(
@@ -157,7 +149,6 @@ async def main() -> None:
         print(f"Completed all {BATTLE_COUNT} battles without reproducing.")
 
     finally:
-        stop_file_io_worker()
         await asyncio.gather(
             client_1.close(), client_2.close(), return_exceptions=True
         )

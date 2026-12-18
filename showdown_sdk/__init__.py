@@ -3,8 +3,6 @@ from showdown_sdk.logger import (
     LogManager,
     create_battle_file_handler,
     log_trace,
-    start_file_io_worker,
-    stop_file_io_worker,
 )
 from showdown_sdk.models import dex
 from showdown_sdk.models.pokemon import (
@@ -44,6 +42,4 @@ __all__ = [
     "create_battle_file_handler",
     "dex",
     "log_trace",
-    "start_file_io_worker",
-    "stop_file_io_worker",
 ]
