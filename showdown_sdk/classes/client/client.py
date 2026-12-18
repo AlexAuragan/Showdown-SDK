@@ -295,9 +295,6 @@ class Client:
         try:
             await asyncio.wait_for(self.ready.wait(), timeout=timeout)
         except TimeoutError as e:
-            print(
-                f"{self.username=}, {self.battle_manager.player_id=}, {self.battle_manager.room_id=}, {self.parser.last_message_room_id=}"
-            )
             raise SDKTimeoutError(
                 f"Timed out while logging as user {username!r}"
             ) from e
@@ -361,7 +358,7 @@ class Client:
                 received_custom_state = False
                 manager.choice_rejected = False
                 self.parser.last_message_room_id = ""
-                log_room_id = self.battle_manager.room_id  # TEMP
+                log_room_id = self.battle_manager.room_id
                 for raw_line in payload.splitlines():
                     if not raw_line:
                         continue
@@ -445,7 +442,6 @@ class Client:
                         manager.choice_rejected = True
 
                     except Exception:
-                        print(self.log_manager.latest_raw_log_path())
                         self.log_manager.errors.exception(
                             "Error: Failed to handle protocol line: %r",
                             line,

@@ -6,7 +6,7 @@ from showdown_sdk.classes.combat_handler.better_heuristics_handler import (
     AsyncBetterHeuristicsCombatHandler,
     BetterHeuristicsCombatHandler,
 )
-from showdown_sdk.classes.combat_handler.max_base_power_hanlder import (
+from showdown_sdk.classes.combat_handler.max_base_power_handler import (
     AsyncMaxBasePowerCombatHandler,
     MaxBasePowerCombatHandler,
 )

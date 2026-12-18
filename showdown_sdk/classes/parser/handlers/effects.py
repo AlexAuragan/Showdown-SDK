@@ -321,11 +321,7 @@ def parse_effect_message(
     handler = SIMPLE_EFFECT_HANDLERS.get(message.command)
     if handler is None:
         return None
-    try:
-        return handler(message, context)
-    except Exception:
-        print(message, context)
-        raise
+    return handler(message, context)
 
 
 def _parse_damage(

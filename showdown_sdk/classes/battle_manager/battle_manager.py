@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 class BattleManager:
     def __init__(self, username: str | None, log_manager: LogManager) -> None:
         self.player_username: str | None = username
-        self.oponent_id: str | None = None
-        self.oponent_username: str | None = None
+        self.opponent_id: str | None = None
+        self.opponent_username: str | None = None
 
         self._room_id: str | None = None
         self.battle_state: BattleState = BattleState()
@@ -142,8 +142,8 @@ class BattleManager:
 
         self._room_id = None
 
-        self.oponent_id = None
-        self.oponent_username = None
+        self.opponent_id = None
+        self.opponent_username = None
 
         self.request_id = None
         self.last_request_id = None
