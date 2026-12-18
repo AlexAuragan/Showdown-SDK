@@ -1,7 +1,8 @@
 """Build generation-specific Pokémon Showdown dex JSON files.
 
-The Python entrypoint manages a local Node dependency cache under dex/.node and
+The Python entrypoint manages a local Node dependency cache under .node and
 runs export.cjs, which uses @pkmn/dex + @pkmn/data to resolve historical data.
+Generated files are written to showdown_sdk/dex_data for runtime use.
 """
 
 import argparse
@@ -17,6 +18,7 @@ NODE_DIR = ROOT / ".node"
 NODE_MODULES = NODE_DIR / "node_modules"
 EXPORTER = ROOT / "scripts" / "export.cjs"
 PACKAGES = ("@pkmn/dex", "@pkmn/data")
+DEX_DATA_DIRECTORY = ROOT / "showdown_sdk" / "dex_data"
 
 
 def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
@@ -73,7 +75,7 @@ def ensure_dependencies(npm: str, *, update: bool) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Export generation-specific Pokémon Showdown dex JSON into dex/genN/."
+        description="Export generation-specific Showdown dex JSON into showdown_sdk/dex_data/genN/."
     )
     parser.add_argument(
         "--gens",
@@ -121,7 +123,7 @@ def main() -> int:
         node,
         str(EXPORTER),
         "--output",
-        str(ROOT / "dex"),
+        str(DEX_DATA_DIRECTORY),
         "--gens",
         ",".join(str(gen) for gen in gens),
     ]
@@ -129,7 +131,7 @@ def main() -> int:
         command.append("--compact")
 
     run(command, env=env)
-    print(f"\nDex export complete: {ROOT}")
+    print(f"\nDex export complete: {DEX_DATA_DIRECTORY}")
     return 0
 
 

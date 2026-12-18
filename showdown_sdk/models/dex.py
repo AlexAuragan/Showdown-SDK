@@ -60,7 +60,7 @@ class DexTable(Mapping[str, Serializable]):
             if not self.path.is_file():
                 raise DexDataError(
                     f"Dex data file does not exist: {self.path}. "
-                    + "Run `python dex/download.py` first.",
+                    + "Run `uv run scripts/download_dex.py` first.",
                     path=self.path,
                 )
 
@@ -138,7 +138,8 @@ class GenerationDex:
         if not directory.is_dir():
             raise DexDataError(
                 f"Generation {self.number} has not been downloaded: {directory}. "
-                + f"Run `python dex/download.py --gens {self.number}` first.",
+                + "Run `uv run scripts/download_dex.py "
+                + f"--gens {self.number}` first.",
                 path=directory,
             )
 
@@ -420,7 +421,7 @@ class Dex:
         if not generations:
             raise DexDataError(
                 f"No generated Dex data found under {self.root}. "
-                + "Run `python dex/download.py` first.",
+                + "Run `uv run scripts/download_dex.py` first.",
                 path=self.root,
             )
         return generations[-1]
@@ -436,7 +437,7 @@ class Dex:
             if not path.is_file():
                 raise DexDataError(
                     f"Dex metadata does not exist: {path}. "
-                    + "Run `python dex/download.py` first.",
+                    + "Run `uv run scripts/download_dex.py` first.",
                     path=path,
                 )
 
