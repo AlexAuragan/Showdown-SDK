@@ -29,6 +29,61 @@ according to what I understand from poke-env
 
 There is a lot poke-env do that Showdown-SDK do not though, like integration with specific ML libraries or better lobby management.
 
+## Setting up a Showdown server
+
+To use the SDK you need a Pokémon Showdown server to connect to. For
+development, I recommend running a local server. It allows you to run as many
+battles as you need without depending on the official server or disturbing real
+players.
+
+The official server setup instructions are available here:
+[Setting up your own Pokémon Showdown server](https://github.com/smogon/pokemon-showdown/blob/master/server/README.md).
+
+The scripts currently expect a server at:
+
+```text
+ws://127.0.0.1:8000/showdown/websocket
+```
+
+If your server uses a different address, change `WEBSOCKET_URL` near the top of
+`scripts/generate_battles.py`.
+
+## Getting more data with my Showdown fork
+
+The standard Showdown protocol contains everything needed to play a battle, but
+it does not expose the complete internal state of the simulator. For training
+and testing, I wanted to compare what the SDK understood with what was actually
+happening inside Showdown.
+
+I therefore forked Pokémon Showdown into
+[pokemon-showdown-unlocked](https://github.com/AlexAuragan/pokemon-showdown-unlocked)
+and added a `/requeststate` endpoint. When enabled, the SDK can ask for a
+snapshot of the simulator's internal state at each decision point.
+
+This has three main uses:
+
+* Differential testing: compare our reconstructed `BattleState` with the real
+  Showdown state and catch discrepancies that would otherwise be invisible.
+* Better regression fixtures: record both the raw protocol and the real states,
+  which makes crashes and desyncs much easier to reproduce and understand.
+* Privileged training features: during training, access information that would
+  normally be hidden from the player, such as the opponent's complete team.
+
+This is optional. Normal SDK usage works against a standard Showdown server.
+The custom endpoint is meant for a server you control, not for getting an unfair
+advantage on the public ladder.
+
+The behaviour is controlled by three environment variables:
+
+* `SHOWDOWN_USE_REQUEST_STATE=1`: ask the fork for the internal state.
+* `SHOWDOWN_VALIDATE_REQUEST_STATE=1`: compare the internal state with the SDK
+  state and raise on discrepancies.
+* `SHOWDOWN_RECORD_REQUEST_STATE=1`: retain the synchronized states for
+  debugging, replays, or training data.
+
+To use these features, run the fork using the same setup process as an official
+Showdown server.
+
 ## Testing
 I cannot promise the code is free of bug, the ones I spent most time and energy
 hunting for are BattleState discrepency with the actual battle state.
@@ -45,10 +100,37 @@ Right now, the SDK can run over tenth of thousands of battle without a single
 crash or desync, that's the best I can promise you.
 
 ## Usage
-If your goal (like me) is to implement an AI that plays pokemon, the best is to
-copy the code in `scripts/generate_battles` and replace the combat handler by
-your own implementation of BaseCombatHandler. Feature extraction and vectorization
-functions are in `showdown_sdk/features/` and in `showdown_sdk/vectorizer/`.
 
-If needed, all the dex data is in `showdown_sdk/dex_data` in json format, you'll
-find every relevent information about pokémons, moves, etc.
+If your goal (like me) is to implement an AI that plays Pokémon, the best place
+to start is `scripts/generate_battles.py`. The configuration is near the top of
+the file: you can select formats, the number of battles, the number of clients,
+and what gets recorded.
+
+Install the dependencies and run the tests first:
+
+```bash
+uv sync --dev
+uv run pytest tests
+```
+
+With your local Showdown server running, you can then generate battles with:
+
+```bash
+uv run scripts/generate_battles.py
+```
+
+To build your own bot, implement `BaseCombatHandler` and replace the combat
+handler used by the script with your implementation. Feature extraction and
+vectorization functions are in `showdown_sdk/features/` and
+`showdown_sdk/vectorizer/`.
+
+All the Dex data is available in `showdown_sdk/dex_data` in JSON format. If you
+need to regenerate it, use:
+
+```bash
+uv run scripts/download_dex.py
+```
+
+More details about the internal design are available in
+[`documentation/architecture.md`](documentation/architecture.md) and
+[`documentation/lifetime.md`](documentation/lifetime.md).
