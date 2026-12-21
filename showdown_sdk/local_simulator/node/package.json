@@ -1,0 +1,17 @@
+{
+  "name": "showdown-sdk-standalone-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone simulator feasibility benchmark using upstream Pokémon Showdown",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "benchmark": "node benchmark.cjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pokemon-showdown": "0.11.11"
+  }
+}

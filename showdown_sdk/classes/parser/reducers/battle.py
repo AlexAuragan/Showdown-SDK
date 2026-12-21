@@ -243,6 +243,11 @@ def _reduce_move(battle_state: BattleState, event: MoveEvent) -> None:
         if event.source.name == event.move and dex.is_charge_move(
             event.move, gen=gen
         ):
+            # The second execution ends the semi-invulnerable phase even
+            # when the target is immune (e.g. Gen 1 Dig into Aerodactyl).
+            minor = get_semi_invulnerable_status(event.move)
+            if minor is not None:
+                source_status.remove_minor(minor)
             return
 
     enemy = resolve_enemy(battle_state, event.source_pokemon)
@@ -272,6 +277,19 @@ def _reduce_move(battle_state: BattleState, event: MoveEvent) -> None:
             )
 
 
+def _public_hp_percent(curr_hp: int, max_hp: int | None) -> int:
+    # Formats such as Stadium OU expose exact opponent HP. Convert the
+    # reported denominator to the same percentage representation used by the
+    # SDK. Showdown reserves 100% for actual full health.
+    if max_hp is None or max_hp == 100:
+        return curr_hp
+    if curr_hp == 0:
+        return 0
+    if curr_hp == max_hp:
+        return 100
+    return min(99, (curr_hp * 100 + max_hp - 1) // max_hp)
+
+
 def _reduce_damage(battle_state: BattleState, event: DamageEvent) -> None:
     sync_sticky_barb_from_damage(battle_state, event)
     enemy = resolve_enemy(battle_state, event.target)
@@ -283,7 +301,7 @@ def _reduce_damage(battle_state: BattleState, event: DamageEvent) -> None:
         ):
             enemy.item = event.source.name
 
-        enemy.curr_hp_percent = event.curr_hp
+        enemy.curr_hp_percent = _public_hp_percent(event.curr_hp, event.max_hp)
         if event.curr_hp == 0:
             enemy.fainted = True
         return
@@ -301,7 +319,7 @@ def _reduce_heal(battle_state: BattleState, event: HealEvent) -> None:
 
     enemy = resolve_enemy(battle_state, event.target)
     if enemy is not None:
-        enemy.curr_hp_percent = event.curr_hp
+        enemy.curr_hp_percent = _public_hp_percent(event.curr_hp, event.max_hp)
         if cures_status:
             enemy.status.clear_all_major_status()
         if event.curr_hp == 0:
@@ -512,7 +530,7 @@ def _reduce_clear_negative_boosts(
 def _reduce_set_hp(battle_state: BattleState, event: SetHpEvent) -> None:
     enemy = resolve_enemy(battle_state, event.target)
     if enemy is not None:
-        enemy.curr_hp_percent = event.curr_hp
+        enemy.curr_hp_percent = _public_hp_percent(event.curr_hp, event.max_hp)
         if event.curr_hp == 0:
             enemy.fainted = True
         return
@@ -636,8 +654,7 @@ def _reduce_switch(
 
         enemy.status.major = event.major_status
 
-        if event.hp_is_percentage:
-            enemy.curr_hp_percent = event.curr_hp
+        enemy.curr_hp_percent = _public_hp_percent(event.curr_hp, event.max_hp)
 
         return
 
@@ -709,8 +726,7 @@ def _reduce_switch(
     enemy.reset_on_switch_in()
     enemy.status.major = event.major_status
 
-    if event.hp_is_percentage:
-        enemy.curr_hp_percent = event.curr_hp
+    enemy.curr_hp_percent = _public_hp_percent(event.curr_hp, event.max_hp)
 
     if passed_status is not None:
         copy_baton_pass_status(enemy.status, passed_status, gen)
@@ -1108,7 +1124,10 @@ def _reduce_game_gen(battle_state: BattleState, event: GameGenEvent) -> None:
 
 
 def _reduce_game_tier(battle_state: BattleState, event: GameTierEvent) -> None:
-    if event.tier not in event.IMPLEMENTED_TIERS:
+    if (
+        event.tier not in event.IMPLEMENTED_TIERS
+        and not battle_state.allow_unverified_tiers
+    ):
         raise UnsupportedProtocolError(
             f"Game tier not implemented yet: {event.tier} not in "
             + f"{event.IMPLEMENTED_TIERS}"

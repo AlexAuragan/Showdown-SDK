@@ -1,5 +1,5 @@
 import asyncio
-from random import random, shuffle
+from random import Random, random, shuffle
 from typing import override
 
 from showdown_sdk.classes.combat_handler.base_handler import (
@@ -16,8 +16,11 @@ from showdown_sdk.models.sdk import BattleState
 class RandomMoveCombatHandler(BaseCombatHandler):
     """A stateless AI policy: it never owns battle state, it only decides."""
 
-    def __init__(self, switch_chance: float = 0.1) -> None:
+    def __init__(
+        self, switch_chance: float = 0.1, *, seed: int | str | None = None
+    ) -> None:
         self.switch_chance: float = switch_chance
+        self._random: Random | None = Random(seed) if seed is not None else None
 
     @override
     def select_top_actions(self, battle_state: BattleState) -> list[Action]:
@@ -41,7 +44,10 @@ class RandomMoveCombatHandler(BaseCombatHandler):
             )
             for chosen in switch_candidates
         ]
-        shuffle(switches)
+        shuffle_choices = (
+            self._random.shuffle if self._random is not None else shuffle
+        )
+        shuffle_choices(switches)
 
         if battle_state.force_switch:
             return switches
@@ -57,9 +63,12 @@ class RandomMoveCombatHandler(BaseCombatHandler):
             )
             for chosen in usable
         ]
-        shuffle(move_actions)
+        shuffle_choices(move_actions)
 
-        if random() <= self.switch_chance and switches:
+        random_value = (
+            self._random.random() if self._random is not None else random()
+        )
+        if random_value <= self.switch_chance and switches:
             return switches + move_actions
         return move_actions + switches
 
