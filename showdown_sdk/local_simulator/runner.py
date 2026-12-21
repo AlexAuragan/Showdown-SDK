@@ -325,7 +325,7 @@ class LocalSimulator:
         format: str = "gen4randombattle",
         p1_team: TeamSet | str | None = None,
         p2_team: TeamSet | str | None = None,
-        request_state: bool | None = None,
+        request_state: bool | tuple[bool, bool] | None = None,
         allow_unverified_tiers: bool = False,
         protocol_trace: ProtocolTrace | None = None,
         log_manager: LogManager | None = None,
@@ -335,10 +335,16 @@ class LocalSimulator:
 
         The normal SDK tier whitelist applies. Experimental testing can opt
         into other engine-valid tiers without disabling parser/oracle checks.
+        A (p1, p2) request_state tuple enables oracle delivery per side.
         """
         if max_decisions <= 0:
             raise ValueError("max_decisions must be positive")
         oracle = use_request_state() if request_state is None else request_state
+        oracle_sides = oracle if isinstance(oracle, tuple) else (oracle, oracle)
+        if len(oracle_sides) != 2 or not all(
+            isinstance(enabled, bool) for enabled in oracle_sides
+        ):
+            raise ValueError("request_state must be a bool or pair of bools")
         async with self._slots:
             format_id = re.sub(
                 r"[^a-z0-9]", "", format.split("@@@", 1)[0].lower()
@@ -377,7 +383,7 @@ class LocalSimulator:
                     format=format,
                     p1_team=_packed_team(p1_team),
                     p2_team=_packed_team(p2_team),
-                    oracle=oracle,
+                    oracle=any(oracle_sides),
                 )
                 decisions = 0
                 while True:
@@ -390,11 +396,14 @@ class LocalSimulator:
                             lines = batch["lines"][player.side]
                             if lines:
                                 protocol_trace(player.side, lines)
-                    for player in players:
+                    for player, receive_oracle in zip(
+                        players, oracle_sides, strict=True
+                    ):
                         player.feed(batch["lines"][player.side], record=False)
                         manager = player.manager
                         if (
-                            manager.request_id is not None
+                            receive_oracle
+                            and manager.request_id is not None
                             and snapshot is not None
                         ):
                             player.feed(["|battlestate|" + snapshot])
