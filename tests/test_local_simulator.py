@@ -49,7 +49,7 @@ class RecordingPolicy(MaxBasePowerCombatHandler):
 
 
 @pytest.mark.parametrize("oracle_sides", [(True, False), (False, True)])
-def test_oracle_delivery_per_side(oracle_sides):
+def test_oracle_delivery_per_side(oracle_sides: tuple[bool, bool]):
     async def run():
         policies = [RecordingPolicy(oracle=enabled) for enabled in oracle_sides]
         async with LocalSimulator() as simulator:

@@ -342,7 +342,8 @@ class LocalSimulator:
         oracle = use_request_state() if request_state is None else request_state
         oracle_sides = oracle if isinstance(oracle, tuple) else (oracle, oracle)
         if len(oracle_sides) != 2 or not all(
-            isinstance(enabled, bool) for enabled in oracle_sides
+            isinstance(enabled, bool)
+            for enabled in cast(tuple[object, ...], oracle_sides)
         ):
             raise ValueError("request_state must be a bool or pair of bools")
         async with self._slots:
