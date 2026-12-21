@@ -134,3 +134,10 @@ uv run scripts/download_dex.py
 More details about the internal design are available in
 [`documentation/architecture.md`](documentation/architecture.md) and
 [`documentation/lifetime.md`](documentation/lifetime.md).
+
+## Experimental standalone simulator
+
+The development prototype in `scripts/standalone_simulator` runs seeded battles
+with the official Node.js Showdown simulator, without a WebSocket server or the
+unlocked fork. This is an independent feasibility benchmark, not a replacement
+for the Python `Client` yet. See the [standalone simulator plan and commands](documentation/standalone_simulator.md).
