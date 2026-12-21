@@ -177,7 +177,7 @@ Other failures remain explicit; the fuzz tool exists to find and reproduce
 them.
 
 By default, the runner honors `SHOWDOWN_USE_REQUEST_STATE`; override with
-`request_state=True/False` on each battle. With oracle enabled,
+`request_state=True/False` on each battle, or a `(p1, p2)` boolean tuple to enable oracle delivery to only one side. With oracle enabled,
 `SHOWDOWN_VALIDATE_REQUEST_STATE=1` runs the existing strict validator,
 and `SHOWDOWN_RECORD_REQUEST_STATE=1` retains first decision snapshots
 per turn. As with the WebSocket client, the privileged snapshot is present

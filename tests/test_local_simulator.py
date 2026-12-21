@@ -48,6 +48,19 @@ class RecordingPolicy(MaxBasePowerCombatHandler):
         return actions
 
 
+@pytest.mark.parametrize("oracle_sides", [(True, False), (False, True)])
+def test_oracle_delivery_per_side(oracle_sides):
+    async def run():
+        policies = [RecordingPolicy(oracle=enabled) for enabled in oracle_sides]
+        async with LocalSimulator() as simulator:
+            await simulator.run_battle(
+                *policies, seed=42, request_state=oracle_sides
+            )
+        assert all(policy.observations for policy in policies)
+
+    asyncio.run(run())
+
+
 def test_local_oracle_public_parity_and_ranked_retry(
     monkeypatch: pytest.MonkeyPatch,
 ):
