@@ -137,7 +137,36 @@ More details about the internal design are available in
 
 ## Experimental standalone simulator
 
-The development prototype in `scripts/standalone_simulator` runs seeded battles
-with the official Node.js Showdown simulator, without a WebSocket server or the
-unlocked fork. This is an independent feasibility benchmark, not a replacement
-for the Python `Client` yet. See the [standalone simulator plan and commands](documentation/standalone_simulator.md).
+Run Gen 4 Random Battles locally using the same Python combat handlers and
+battle state, without a WebSocket server or the unlocked fork. Install Node.js
+22.18+ and the pinned upstream engine once:
+
+```bash
+npm --prefix showdown_sdk/local_simulator/node ci --omit=optional
+```
+
+```python
+import asyncio
+from showdown_sdk.classes.combat_handler import RandomMoveCombatHandler
+from showdown_sdk.local_simulator import LocalSimulator
+
+
+async def main():
+    async with LocalSimulator() as simulator:
+        result = await simulator.run_battle(
+            RandomMoveCombatHandler(),
+            RandomMoveCombatHandler(),
+            seed=42,
+            index=0,
+            request_state=True,  # optional privileged critic snapshot
+        )
+        print(result.p1.winner, result.p1.move_count)
+
+
+asyncio.run(main())
+```
+
+One persistent Node process handles multiple concurrent battles. The existing
+WebSocket `Client` is unchanged. For installed wheels, the Node files are
+bundled but npm dependencies must be installed separately (see the
+[standalone simulator documentation](documentation/standalone_simulator.md)).

@@ -34,6 +34,19 @@ jobs:
       - name: Type check
         run: uv run basedpyright
 
+      - name: Install Node for standalone simulator tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: showdown_sdk/local_simulator/node/package-lock.json
+
+      - name: Install pinned simulator engine
+        run: npm --prefix showdown_sdk/local_simulator/node ci --omit=optional
+
+      - name: Standalone engine tests
+        run: npm --prefix showdown_sdk/local_simulator/node test
+
       - name: Replay/oracle regression tests
         run: uv run pytest tests
 

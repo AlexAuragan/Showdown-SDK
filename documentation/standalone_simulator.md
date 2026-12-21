@@ -16,9 +16,9 @@ installation and use must not require Node.
 
 ## Phase 1 — Standalone feasibility prototype
 
-The isolated project in `scripts/standalone_simulator/` uses the official npm
-package pinned to **0.11.11**, with a committed lockfile. It is not the final
-Python backend and makes no changes to `Client` or the training pipeline.
+The isolated project in `showdown_sdk/local_simulator/node/` uses the official npm
+package pinned to **0.11.11**, with a committed lockfile. The benchmark remains independent of the Python backend and makes no changes
+to `Client` or the training pipeline.
 
 It uses `BattleStream` directly and Showdown's own example `RandomPlayerAI`,
 with independent deterministic seeds for the engine, team generators, and each
@@ -39,19 +39,19 @@ full oracle feature extraction is a separate gate below.
 From the SDK repository root, with Node.js 22.18+ and npm installed:
 
 ```bash
-npm --prefix scripts/standalone_simulator ci --omit=optional
-npm --prefix scripts/standalone_simulator test
+npm --prefix showdown_sdk/local_simulator/node ci --omit=optional
+npm --prefix showdown_sdk/local_simulator/node test
 ```
 
 ```bash
 # Engine-only throughput, one battle at a time.
-node scripts/standalone_simulator/benchmark.cjs --battles 1000 --concurrency 1 --seed 42
+node showdown_sdk/local_simulator/node/benchmark.cjs --battles 1000 --concurrency 1 --seed 42
 
 # Same seeds, many in-flight battles, privileged observations enabled.
-node scripts/standalone_simulator/benchmark.cjs --battles 1000 --concurrency 32 --seed 42 --oracle
+node showdown_sdk/local_simulator/node/benchmark.cjs --battles 1000 --concurrency 32 --seed 42 --oracle
 
 # Inspect supported options.
-node scripts/standalone_simulator/benchmark.cjs --help
+node showdown_sdk/local_simulator/node/benchmark.cjs --help
 ```
 
 The output is JSON with engine/Node versions, format, seed, policy settings,
@@ -121,6 +121,83 @@ the cost of oracle capture or predict real training throughput.
 - Start with Gen 4 Random Battles (AI-CIF's main format). Only expand to other
   formats after resolving any discrepancies. Validate failures, cancellation,
   resource cleanup, process exit, reproducibility and hidden information.
+
+### SDK integration
+
+`showdown_sdk.local_simulator.LocalSimulator` is an optional async runner.
+It starts a single Node subprocess on entering its context and disposes
+each battle independently. Both sides use their own existing SDK Parser
+and BattleManager. The worker uses upstream channel extraction for public
+and private protocol messages, synthetic increasing request IDs, and the
+existing oracle serializer. The Python side calls the existing sync or
+async combat handlers, consumes ranked fallbacks for rejected choices,
+and returns both existing `BattleResult` objects plus their managers
+(including `last_battle_history` and `last_battle_turn_states`).
+
+Protocol version 1 uses newline-delimited JSON over stdin/stdout:
+`ping`, `start`, `choose`, and `dispose`. Each command receives an
+explicit success or error response. In-flight battles are interleaved,
+not parallelized across Node cores. The context owns the subprocess;
+await all battle calls before leaving it. A timeout or broken transport
+terminates the worker rather than allowing subsequent battles to consume
+a mismatched response. A policy error, rejected ranking, cancellation,
+or decision limit disposes the affected battle. A separate simulator
+instance can be used per training process.
+
+The SDK runner currently supports **Gen 4 Random Battle only**. Team
+generation and action execution remain entirely in upstream Showdown.
+It does not emulate login, rooms, server commands, matchmaking or team
+validation. Its synthetic room IDs are only SDK bookkeeping. The original
+WebSocket client is unchanged.
+
+By default, the runner honors `SHOWDOWN_USE_REQUEST_STATE`; override with
+`request_state=True/False` on each battle. With oracle enabled,
+`SHOWDOWN_VALIDATE_REQUEST_STATE=1` runs the existing strict validator,
+and `SHOWDOWN_RECORD_REQUEST_STATE=1` retains first decision snapshots
+per turn. As with the WebSocket client, the privileged snapshot is present
+on the state object for the critic; actor policies must use
+`battle_to_features`, not the privileged oracle feature extractor.
+
+Example concurrent use:
+
+```python
+async with LocalSimulator(max_concurrency=32) as simulator:
+    results = await asyncio.gather(
+        *(
+            simulator.run_battle(
+                MaxBasePowerCombatHandler(),
+                MaxBasePowerCombatHandler(),
+                seed=42,
+                index=i,
+                request_state=True,
+            )
+            for i in range(32)
+        )
+    )
+```
+
+The Python wheel includes the Node scripts and lockfile, not node_modules.
+After Python installation, find and install the optional dependency:
+
+```bash
+NODE_DIR="$(python -c 'from showdown_sdk.local_simulator.runner import NODE_DIRECTORY; print(NODE_DIRECTORY)')"
+npm --prefix "$NODE_DIR" ci --omit=optional
+```
+
+If the installed package directory is read-only, copy the Node directory
+to a writable location, install there and pass `node_directory=Path(...)`
+to the constructor. Python-only users do not need Node. The SDK's
+regression tests skip local integration tests when the optional dependency
+is missing; CI installs it and runs both suites.
+
+The initial integration was validated on Python 3.14 and Node 24:
+120 seeded complete Gen 4 battles with deterministic MaxBasePower policies,
+strict oracle validation, and oracle feature extraction at every decision.
+Integration tests exercise public-observation parity with and without
+oracle, ranked retry, forced switch, privacy filtering, concurrent
+battles, async handlers, cancellation and continued worker use. This
+does not yet establish server-vs-local differential parity or verify
+AI-CIF's training loop. Those remain separate migration gates.
 
 ## Phase 3 — Measure end-to-end, then choose the architecture
 

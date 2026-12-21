@@ -174,4 +174,4 @@ async function runBattle(options) {
   }
 }
 
-module.exports = { FORMATS, StandaloneBattle, runBattle, seedFor };
+module.exports = { BatchStream, FORMATS, StandaloneBattle, runBattle, seedFor };

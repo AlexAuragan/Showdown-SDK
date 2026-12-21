@@ -22,6 +22,9 @@ dev = [
     "tqdm>=4.70.0",
 ]
 
+[tool.hatch.build]
+exclude = ["showdown_sdk/local_simulator/node/node_modules"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["showdown_sdk"]
 
