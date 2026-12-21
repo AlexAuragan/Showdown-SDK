@@ -135,7 +135,8 @@ and returns both existing `BattleResult` objects plus their managers
 (including `last_battle_history` and `last_battle_turn_states`).
 
 Protocol version 1 uses newline-delimited JSON over stdin/stdout:
-`ping`, `start`, `choose`, and `dispose`. Each command receives an
+`ping`, `format`, `validate_team`, `generate_team`, `start`, `choose`, and
+`dispose`. Each command receives an
 explicit success or error response. In-flight battles are interleaved,
 not parallelized across Node cores. The context owns the subprocess;
 await all battle calls before leaving it. A timeout or broken transport
@@ -144,11 +145,36 @@ a mismatched response. A policy error, rejected ranking, cancellation,
 or decision limit disposes the affected battle. A separate simulator
 instance can be used per training process.
 
-The SDK runner currently supports **Gen 4 Random Battle only**. Team
-generation and action execution remain entirely in upstream Showdown.
-It does not emulate login, rooms, server commands, matchmaking or team
-validation. Its synthetic room IDs are only SDK bookkeeping. The original
-WebSocket client is unchanged.
+The runner resolves **Gen 1–4 singles formats** from the pinned Showdown
+engine, including custom rules, and retains the original SDK safety
+whitelist: Random Battle, OU, Ubers and Custom Game. Generated-team formats use the engine's
+own generator. For other formats, pass both `p1_team` and `p2_team` as
+SDK `TeamSet` objects or packed Showdown strings. Teams are validated
+and normalized by upstream `TeamValidator` before the battle starts.
+`LocalSimulator.validate_team(format, team)` can also be called directly,
+including as the validator for the existing `SampleTeamGenerator`.
+Team preview uses the existing sync/async combat-handler team-order
+methods. Other engine-valid singles tiers require an explicit
+`allow_unverified_tiers=True` argument to `run_battle` for experimental
+testing. They are not certified as supported by the SDK. No other parser,
+feature or oracle validation is disabled by this opt-in.
+
+The engine remains responsible for all battle rules. The runner does not
+emulate login, rooms, server commands or matchmaking. Its synthetic room
+IDs are only SDK bookkeeping. The original WebSocket transport remains
+available; the shared parser/reducer keeps the supported-tier whitelist
+and converts exact public HP reports (e.g. Stadium OU) to percentages.
+Debug formats use normal percentage-based observations by default.
+
+This is format-general transport support, not a guarantee of correct SDK
+features in every niche format. The existing SDK assumes at most six
+Pokémon per side for feature extraction. Gen 1 Hackmons Cup randomizes
+base stats and emits novel stat announcements not yet represented by the
+SDK. A strict oracle comparison exposed a Gen 1 Challenge Cup Dig status
+mismatch with seed 42, index 0 and MaxBasePower handlers; the reducer now
+clears the semi-invulnerable phase when the second charge turn executes.
+Other failures remain explicit; the fuzz tool exists to find and reproduce
+them.
 
 By default, the runner honors `SHOWDOWN_USE_REQUEST_STATE`; override with
 `request_state=True/False` on each battle. With oracle enabled,
@@ -198,6 +224,45 @@ oracle, ranked retry, forced switch, privacy filtering, concurrent
 battles, async handlers, cancellation and continued worker use. This
 does not yet establish server-vs-local differential parity or verify
 AI-CIF's training loop. Those remain separate migration gates.
+
+### Fuzz the local SDK
+
+```bash
+# Default: 100 seeded battles per format, Gen 1–4
+# Random Battle, OU, custom-rules Ubers and Custom Game.
+uv run scripts/fuzz_local_simulator.py
+
+# Select formats and concurrency; run longer campaigns.
+uv run scripts/fuzz_local_simulator.py --format gen2ou --format gen4ou --battles 1000 --concurrency 16 --seed 42
+
+# Reproduce exactly one failed case.
+uv run scripts/fuzz_local_simulator.py --replay logs/local_fuzz/<failure>/case.json
+```
+
+The script explicitly opts into experimental tiers to exercise the SDK.
+It uses independent seeded random combat handlers per side,
+strict per-decision oracle validation, and both public and privileged
+feature extraction. It stops on the first failure, cancels and cleans up
+sibling battles, and exits nonzero. The failure folder contains both
+player raw transcripts, the exception traceback and the exact seed,
+index, policy settings and packed teams in `case.json`. These transcripts
+include privileged snapshots for debugging and must not be used as
+public observations.
+
+For non-random formats the default team builder generates candidate
+teams from the appropriate generation's official random-team generator
+and submits them to the target format's validator, with bounded retries.
+This is deliberately not a universal team generator: restrictive formats
+may require different sets or team sizes (e.g. Little Cup). Pass
+`--team1` and `--team2` with Showdown text exports for these formats.
+Invalid or exhausted team generation is an explicit failure, not a
+silently skipped test. Exact packed teams are retained for replays.
+
+The expanded integration tests cover all four generations, random and
+supplied teams, custom rules and asynchronous team preview with picked
+team size. Experimental tests exercise 1v1, Little Cup, Stadium OU and
+Challenge Cup without adding them to the supported tiers. The fuzz campaign
+completed 160 battles across the 16 default format/generation combinations.
 
 ## Phase 3 — Measure end-to-end, then choose the architecture
 

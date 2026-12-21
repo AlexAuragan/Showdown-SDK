@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -24,14 +26,16 @@ from showdown_sdk.classes.combat_handler.base_handler import (
 )
 from showdown_sdk.classes.dt import BattleResult
 from showdown_sdk.classes.parser.events import BattleEvent, DiscardedEvent
+from showdown_sdk.classes.parser.events.battle import DecisionRequestEvent
 from showdown_sdk.classes.parser.parser import Parser
 from showdown_sdk.exceptions import (
     BattleSyncError,
     CombatHandlerError,
     InvalidActionError,
+    TeamRejectedError,
     UnhandledEventError,
 )
-from showdown_sdk.models.sdk import check_battle_state_against_showdown
+from showdown_sdk.models.sdk import TeamSet, check_battle_state_against_showdown
 
 
 class _Response(TypedDict):
@@ -45,13 +49,30 @@ class _End(TypedDict):
     turns: int
 
 
+class LocalFormat(TypedDict):
+    gen: int
+    generated_team: bool
+
+
 class _Batch(TypedDict):
     lines: dict[str, list[str]]
     end: _End | None
     oracle: str | None
 
 
+ProtocolTrace = Callable[[str, list[str]], None]
+
+
 NODE_DIRECTORY = Path(__file__).with_name("node")
+
+
+def _packed_team(team: TeamSet | str | None) -> str:
+    if team is None:
+        return ""
+    packed = team.to_packed() if isinstance(team, TeamSet) else team
+    if not packed:
+        raise ValueError("An explicit team cannot be empty")
+    return packed
 
 
 @dataclass
@@ -70,10 +91,17 @@ class _Player:
         handler: BaseCombatHandler,
         room: str,
         logger: LogManager,
+        trace: ProtocolTrace | None,
+        allow_unverified_tiers: bool,
     ) -> None:
         self.side = side
+        self.trace = trace
+        self.preview_submitted = False
         self.handler = handler
         self.manager = BattleManager(side, logger)
+        self.manager.battle_state.allow_unverified_tiers = (
+            allow_unverified_tiers
+        )
         self.parser = Parser(self.manager)
         self.parser.expecting_battle_room = True
         self.manager.battle_finished = (
@@ -82,15 +110,21 @@ class _Player:
         self.manager.battle_started_at = perf_counter()
         self.feed([f">{room}", "|init|battle"])
 
-    def feed(self, lines: list[str]) -> None:
+    def feed(self, lines: list[str], *, record: bool = True) -> None:
+        if record and lines and self.trace is not None:
+            self.trace(self.side, lines)
         for line in lines:
             try:
                 events = self.parser.handle_line(line)
             except InvalidActionError:
+                if self.preview_submitted:
+                    raise
                 self.manager.choice_rejected = True
                 continue
             for event in events:
                 if isinstance(event, BattleEvent):
+                    if isinstance(event, DecisionRequestEvent):
+                        self.preview_submitted = False
                     apply_battle_event(self.manager, event)
                 elif not isinstance(event, DiscardedEvent):
                     raise UnhandledEventError(
@@ -100,9 +134,14 @@ class _Player:
     async def choice(self) -> str | None:
         manager = self.manager
         if manager.requires_team_preview:
-            raise BattleSyncError(
-                "Unexpected team preview in Gen 4 Random Battle"
-            )
+            handler = self.handler
+            if isinstance(handler, AsyncBaseCombatHandler):
+                order = await handler.async_select_team_order()
+            else:
+                order = handler.select_team_order()
+            manager.requires_team_preview = False
+            self.preview_submitted = True
+            return "team " + ",".join(str(slot) for slot in order)
         if manager.request_id is not None:
             handler = self.handler
             if isinstance(handler, AsyncBaseCombatHandler):
@@ -239,6 +278,43 @@ class LocalSimulator:
     async def _batch(self, **message: str | int | bool) -> _Batch:
         return cast(_Batch, await self._rpc(**message))
 
+    async def describe_format(self, format: str) -> LocalFormat:
+        """Resolve an engine format; this does not certify SDK tier support."""
+        return cast(LocalFormat, await self._rpc(op="format", format=format))
+
+    async def validate_team(self, format: str, team: TeamSet | str) -> None:
+        """Validate a team with the upstream engine, like Client.validate_team."""
+        result = cast(
+            dict[str, list[str]],
+            await self._rpc(
+                op="validate_team",
+                format=format,
+                team=team.to_packed() if isinstance(team, TeamSet) else team,
+            ),
+        )
+        if result["reasons"]:
+            raise TeamRejectedError(result["reasons"])
+
+    async def generate_team(
+        self, format: str, *, seed: int = 0, index: int = 0, attempts: int = 100
+    ) -> str:
+        """Try seeded upstream random-team candidates against a custom format.
+
+        This is a convenience for offline fuzzing, not a universal team builder.
+        Returns a packed team; raises if no legal candidate is found.
+        """
+        result = cast(
+            dict[str, str],
+            await self._rpc(
+                op="generate_team",
+                format=format,
+                seed=seed,
+                index=index,
+                attempts=attempts,
+            ),
+        )
+        return result["team"]
+
     async def run_battle(
         self,
         p1: BaseCombatHandler,
@@ -247,18 +323,27 @@ class LocalSimulator:
         seed: int = 0,
         index: int = 0,
         format: str = "gen4randombattle",
+        p1_team: TeamSet | str | None = None,
+        p2_team: TeamSet | str | None = None,
         request_state: bool | None = None,
+        allow_unverified_tiers: bool = False,
+        protocol_trace: ProtocolTrace | None = None,
         log_manager: LogManager | None = None,
         max_decisions: int = 10000,
     ) -> LocalBattleResult:
-        """Run one battle, returning both perspectives and their histories."""
-        if format != "gen4randombattle":
-            raise ValueError("Only gen4randombattle is supported")
+        """Run one battle, returning both perspectives and their histories.
+
+        The normal SDK tier whitelist applies. Experimental testing can opt
+        into other engine-valid tiers without disabling parser/oracle checks.
+        """
         if max_decisions <= 0:
             raise ValueError("max_decisions must be positive")
         oracle = use_request_state() if request_state is None else request_state
         async with self._slots:
-            room = f"battle-{format}-{uuid4().hex}"
+            format_id = re.sub(
+                r"[^a-z0-9]", "", format.split("@@@", 1)[0].lower()
+            )
+            room = f"battle-{format_id}-{uuid4().hex}"
             if log_manager is None:
                 if self._logger is None:
                     self._logger = LogManager()
@@ -266,8 +351,22 @@ class LocalSimulator:
             else:
                 logger = log_manager
             players = [
-                _Player("p1", p1, room, logger),
-                _Player("p2", p2, room, logger),
+                _Player(
+                    "p1",
+                    p1,
+                    room,
+                    logger,
+                    protocol_trace,
+                    allow_unverified_tiers,
+                ),
+                _Player(
+                    "p2",
+                    p2,
+                    room,
+                    logger,
+                    protocol_trace,
+                    allow_unverified_tiers,
+                ),
             ]
             try:
                 batch = await self._batch(
@@ -276,14 +375,23 @@ class LocalSimulator:
                     seed=seed,
                     index=index,
                     format=format,
+                    p1_team=_packed_team(p1_team),
+                    p2_team=_packed_team(p2_team),
                     oracle=oracle,
                 )
                 decisions = 0
                 while True:
                     snapshot = batch["oracle"]
                     end = batch["end"]
+                    # Preserve both incoming perspectives even if the first
+                    # parser raises on this batch.
+                    if protocol_trace is not None:
+                        for player in players:
+                            lines = batch["lines"][player.side]
+                            if lines:
+                                protocol_trace(player.side, lines)
                     for player in players:
-                        player.feed(batch["lines"][player.side])
+                        player.feed(batch["lines"][player.side], record=False)
                         manager = player.manager
                         if (
                             manager.request_id is not None

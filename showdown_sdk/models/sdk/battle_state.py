@@ -113,6 +113,9 @@ class BattleState:
 
         # format data
         self.format: BattleFormat = BattleFormat()
+        # Experimental local fuzzing may explicitly exercise unverified
+        # tiers. Normal SDK use retains the supported-tier safety gate.
+        self.allow_unverified_tiers: bool = False
 
         self.custom_showdown_battlestate: SerializableObject | None = None
 

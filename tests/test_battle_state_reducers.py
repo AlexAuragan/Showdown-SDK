@@ -8,9 +8,12 @@ state before/after. They exercise the reducers in isolation; the vectorizer
 is deliberately not involved here (it only consumes already-correct state).
 """
 
+import pytest
+
 from showdown_sdk.classes.parser import (
     DecisionRequestEvent,
     EffectSource,
+    GameTierEvent,
     PokemonSwitchEvent,
     RequestMove,
     RequestPokemon,
@@ -20,6 +23,7 @@ from showdown_sdk.classes.parser import (
     reduce_battle_state,
 )
 from showdown_sdk.classes.parser.reducers import battle as battle_reducers
+from showdown_sdk.exceptions import UnsupportedProtocolError
 from showdown_sdk.models.pokemon import PartyPokemon, Stats
 from showdown_sdk.models.sdk import BattleState, SourceType
 
@@ -303,3 +307,65 @@ def test_decision_request_persists_trapping_state() -> None:
 
     assert battle_state.active_pokemon.trapped is False
     assert battle_state.active_pokemon.maybe_trapped is False
+
+
+def test_exact_enemy_hp_is_normalized_to_percent():
+    from showdown_sdk.classes.parser.events.battle import DamageEvent
+
+    state = make_battle_state()
+    enemy_id = parse_pokemon_ident("p2a: Snorlax")
+    reduce_battle_state(
+        state,
+        PokemonSwitchEvent(
+            pokemon=enemy_id,
+            details="Snorlax, L100",
+            level=100,
+            curr_hp=400,
+            max_hp=400,
+            hp_is_percentage=False,
+            major_status=None,
+        ),
+    )
+    enemy = state.get_enemy_pokemon(state.curr_enemy_pokemon)
+    assert enemy is not None
+    assert enemy.curr_hp_percent == 100
+    reduce_battle_state(
+        state,
+        DamageEvent(
+            source=transform_source(),
+            target=enemy_id,
+            curr_hp=399,
+            max_hp=400,
+            hp_is_percentage=False,
+        ),
+    )
+    assert enemy.curr_hp_percent == 99
+    reduce_battle_state(
+        state,
+        DamageEvent(
+            source=transform_source(),
+            target=enemy_id,
+            curr_hp=203,
+            max_hp=400,
+            hp_is_percentage=False,
+        ),
+    )
+    assert enemy.curr_hp_percent == 51
+
+
+def test_tier_whitelist_requires_explicit_experimental_opt_in():
+    state = make_battle_state()
+    assert GameTierEvent.IMPLEMENTED_TIERS == (
+        "Random Battle",
+        "OU",
+        "Ubers",
+        "Custom Game",
+    )
+    with pytest.raises(
+        UnsupportedProtocolError, match="Game tier not implemented"
+    ):
+        reduce_battle_state(state, GameTierEvent("LC"))
+    assert state.format.tier is None
+    state.allow_unverified_tiers = True
+    reduce_battle_state(state, GameTierEvent("LC"))
+    assert state.format.tier == "LC"

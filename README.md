@@ -137,7 +137,7 @@ More details about the internal design are available in
 
 ## Experimental standalone simulator
 
-Run Gen 4 Random Battles locally using the same Python combat handlers and
+Run Gen 1–4 supported singles battles locally using the same Python combat handlers and
 battle state, without a WebSocket server or the unlocked fork. Install Node.js
 22.18+ and the pinned upstream engine once:
 
@@ -166,7 +166,23 @@ async def main():
 asyncio.run(main())
 ```
 
+For formats that require teams, pass `format="gen4ou"` and
+`p1_team=...`, `p2_team=...` (SDK `TeamSet` objects or packed teams).
+The upstream engine validates the format and the supplied teams, including
+custom rules. The original SDK tier whitelist (Random Battle, OU, Ubers
+and Custom Game) remains enforced. Other engine-valid singles tiers are
+experimental and require explicit opt-in via `allow_unverified_tiers=True`.
+The SDK's existing singles mechanics/feature limitations still apply.
+
+Fuzz the local parser, reducers, oracle and feature extraction with seeded
+battles (no server):
+
+```bash
+uv run scripts/fuzz_local_simulator.py --format gen4ou --battles 1000
+```
+
+Failures save both player transcripts and a reproducible case manifest.
 One persistent Node process handles multiple concurrent battles. The existing
-WebSocket `Client` is unchanged. For installed wheels, the Node files are
+WebSocket `Client` remains available. For installed wheels, the Node files are
 bundled but npm dependencies must be installed separately (see the
 [standalone simulator documentation](documentation/standalone_simulator.md)).
