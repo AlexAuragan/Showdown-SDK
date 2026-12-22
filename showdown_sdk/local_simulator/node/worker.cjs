@@ -17,6 +17,14 @@ function collect(session) {
   for (const { type, data } of session.stream.takeMessages()) {
     if (type === "update") {
       const channels = extractChannelMessages(data, [1, 2]);
+      for (const channel of [channels[1], channels[2]]) {
+        for (const line of channel) {
+          if (line.startsWith("|turn|")) {
+            const turn = Number(line.slice("|turn|".length));
+            if (Number.isInteger(turn)) session.lastTurn = turn;
+          }
+        }
+      }
       lines.p1.push(...channels[1]);
       lines.p2.push(...channels[2]);
     } else if (type === "sideupdate") {
@@ -43,7 +51,8 @@ function collect(session) {
         : result.p2team ?? null;
       end = {
         winner: result.winner || null,
-        turns: result.turns,
+        turns: session.lastTurn ?? 0,
+        engine_turns: result.turns,
         seed: result.seed ?? null,
         p1team,
         p2team,
@@ -130,7 +139,7 @@ async function command(message) {
       p2: checkedTeam(format, message.p2_team ?? "", "p2"),
     };
     if (!Number.isSafeInteger(message.seed) || !Number.isSafeInteger(message.index)) throw new Error("Invalid seed/index");
-    const session = { stream: new BatchStream(), oracle: message.oracle, rqid: 0, ended: false };
+    const session = { stream: new BatchStream(), oracle: message.oracle, rqid: 0, ended: false, lastTurn: null };
     battles.set(id, session);
     const formatid = format.id + (format.customRules ? "@@@" + format.customRules.join(",") : "");
     session.stream.write(`>start ${JSON.stringify({ formatid, seed: seedFor(message.seed, message.index, "engine") })}`);

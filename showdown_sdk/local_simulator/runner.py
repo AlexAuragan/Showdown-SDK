@@ -47,6 +47,7 @@ class _Response(TypedDict):
 class _End(TypedDict):
     winner: str | None
     turns: int
+    engine_turns: int
     seed: str | None
     p1team: str | None
     p2team: str | None
@@ -104,6 +105,7 @@ def _battle_context(
         parts.extend(
             [
                 f"engine_seed={end['seed']!r}",
+                f"engine_turns={end['engine_turns']!r}",
                 f"p1_team={end['p1team']!r}",
                 f"p2_team={end['p2team']!r}",
             ]
