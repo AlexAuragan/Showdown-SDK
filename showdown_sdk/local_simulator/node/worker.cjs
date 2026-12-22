@@ -35,7 +35,19 @@ function collect(session) {
       }
     } else if (type === "end") {
       const result = JSON.parse(data);
-      end = { winner: result.winner || null, turns: result.turns };
+      const p1team = Array.isArray(result.p1team)
+        ? Teams.pack(result.p1team)
+        : result.p1team ?? null;
+      const p2team = Array.isArray(result.p2team)
+        ? Teams.pack(result.p2team)
+        : result.p2team ?? null;
+      end = {
+        winner: result.winner || null,
+        turns: result.turns,
+        seed: result.seed ?? null,
+        p1team,
+        p2team,
+      };
       session.ended = true;
     } else {
       throw new Error(`Unexpected engine message: ${type}`);

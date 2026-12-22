@@ -47,6 +47,9 @@ class _Response(TypedDict):
 class _End(TypedDict):
     winner: str | None
     turns: int
+    seed: str | None
+    p1team: str | None
+    p2team: str | None
 
 
 class LocalFormat(TypedDict):
@@ -81,6 +84,31 @@ class LocalBattleResult:
     p2: BattleResult
     p1_manager: BattleManager
     p2_manager: BattleManager
+
+
+def _battle_context(
+    end: _End | None,
+    *,
+    room: str,
+    format: str,
+    seed: int,
+    index: int,
+) -> str:
+    parts = [
+        f"room={room!r}",
+        f"format={format!r}",
+        f"seed={seed}",
+        f"index={index}",
+    ]
+    if end is not None:
+        parts.extend(
+            [
+                f"engine_seed={end['seed']!r}",
+                f"p1_team={end['p1team']!r}",
+                f"p2_team={end['p2team']!r}",
+            ]
+        )
+    return " ".join(parts)
 
 
 @final
@@ -418,15 +446,24 @@ class LocalSimulator:
                                 )
                     if end is not None:
                         results: list[BattleResult] = []
+                        context = _battle_context(
+                            end,
+                            room=room,
+                            format=format,
+                            seed=seed,
+                            index=index,
+                        )
                         for player in players:
                             if player.parser.finish(player.side):
                                 raise BattleSyncError(
-                                    "Unexpected events after battle end"
+                                    "Unexpected events after battle end: "
+                                    + context
                                 )
                             future = player.manager.battle_finished
                             if future is None or not future.done():
                                 raise BattleSyncError(
-                                    "Engine ended without SDK battle result"
+                                    "Engine ended without SDK battle result: "
+                                    + context
                                 )
                             result = future.result()
                             if (
@@ -434,7 +471,12 @@ class LocalSimulator:
                                 or result.move_count != end["turns"]
                             ):
                                 raise BattleSyncError(
-                                    "SDK result differs from simulator"
+                                    "SDK result differs from simulator: "
+                                    f"sdk_winner={result.winner!r} "
+                                    f"sim_winner={end['winner']!r} "
+                                    f"sdk_turns={result.move_count} "
+                                    f"sim_turns={end['turns']} "
+                                    + context
                                 )
                             results.append(result)
                         return LocalBattleResult(
