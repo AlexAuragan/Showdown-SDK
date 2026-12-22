@@ -88,12 +88,7 @@ class LocalBattleResult:
 
 
 def _battle_context(
-    end: _End | None,
-    *,
-    room: str,
-    format: str,
-    seed: int,
-    index: int,
+    end: _End | None, *, room: str, format: str, seed: int, index: int
 ) -> str:
     parts = [
         f"room={room!r}",
@@ -477,8 +472,7 @@ class LocalSimulator:
                                     f"sdk_winner={result.winner!r} "
                                     f"sim_winner={end['winner']!r} "
                                     f"sdk_turns={result.move_count} "
-                                    f"sim_turns={end['turns']} "
-                                    + context
+                                    f"sim_turns={end['turns']} " + context
                                 )
                             results.append(result)
                         return LocalBattleResult(
