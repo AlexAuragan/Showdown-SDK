@@ -11,6 +11,7 @@ from showdown_sdk.classes.parser.context import (
     ProtocolContext,
     TargetModifiers,
 )
+from showdown_sdk.classes.parser.context_updates import update_protocol_context
 from showdown_sdk.classes.parser.events.base import (
     BaseEvent,
     DiscardedEvent,
@@ -108,10 +109,16 @@ def parse_move_group(
     state = MoveParseState()
     origin = parse_move_origin(move_message)
 
+    # Later messages in a group can depend on context produced by earlier ones
+    # (e.g. an ability that starts and ends within the same group). Parse
+    # against a snapshot so the real context is only committed once the whole
+    # group succeeds.
+    working_context = context.snapshot()
+
     parse_context = EffectParseContext(
         player_id=player_id,
         source=action_source,
-        protocol_context=context,
+        protocol_context=working_context,
         action_id=action_id,
         move_origin=origin,
     )
@@ -135,6 +142,7 @@ def parse_move_group(
             effects.append(unhandled_event(message, action_id))
         else:
             effects.extend(parsed_events)
+            update_protocol_context(working_context, tuple(parsed_events))
 
     return [
         MoveEvent(

@@ -1221,6 +1221,7 @@ SIMPLE_EFFECT_HANDLERS: dict[str, EffectHandler] = {
     "-hint": _parse_hint,
     "-copyboost": _parse_copyboost,
     "detailschange": _parse_details_change,
+    "-nothing": _discard_effect,
 }
 
 SPECIAL_EFFECT_RULES: dict[str, tuple[EffectRule, ...]] = {

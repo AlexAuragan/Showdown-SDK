@@ -25,6 +25,21 @@ class ProtocolContext:
     )
     baton_pass_pending: set[str] = field(default_factory=set)
 
+    def snapshot(self) -> ProtocolContext:
+        """Return an isolated copy for tentative in-group context updates."""
+        return ProtocolContext(
+            gen=self.gen,
+            active_ability_states={
+                key: set(abilities)
+                for key, abilities in self.active_ability_states.items()
+            },
+            known_ability_states={
+                key: set(abilities)
+                for key, abilities in self.known_ability_states.items()
+            },
+            baton_pass_pending=set(self.baton_pass_pending),
+        )
+
 
 @dataclass(frozen=True)
 class ParsedCondition:

@@ -429,3 +429,71 @@ def test_fuzz_failure_artifacts_and_reproducibility(tmp_path: Path):
                 assert (manifest.parent / file).stat().st_size > 0
 
     asyncio.run(run())
+
+
+def test_same_group_ability_start_and_end_after_transform() -> None:
+    from showdown_sdk.classes.combat_handler.base_handler import (
+        BaseCombatHandler,
+    )
+    from showdown_sdk.models.sdk import PokemonSet, TeamSet
+
+    class Scripted(BaseCombatHandler):
+        plan: list[str]
+        turn: int
+
+        def __init__(self, plan: list[str]) -> None:
+            self.plan = plan
+            self.turn = 0
+
+        @override
+        def select_top_actions(self, battle_state: BattleState) -> list[Action]:
+            self.turn += 1
+            want = self.plan[(self.turn - 1) % len(self.plan)]
+            names = [move.name for move in battle_state.available_moves]
+            index = names.index(want) if want in names else 0
+            return [("move", index + 1)] + [
+                ("move", slot + 1)
+                for slot in range(len(names))
+                if slot != index
+            ]
+
+        @override
+        @classmethod
+        def select_team_order(cls) -> list[int]:
+            return [1]
+
+    async def run():
+        p1 = TeamSet(
+            [
+                PokemonSet(
+                    "Ditto",
+                    moves=["Growl", "Transform"],
+                    level=1,
+                    ability="Limber",
+                )
+            ]
+        )
+        p2 = TeamSet(
+            [
+                PokemonSet(
+                    "Regigigas",
+                    moves=["False Swipe", "Leech Seed"],
+                    level=100,
+                    ability="Slow Start",
+                )
+            ]
+        )
+        async with LocalSimulator() as sim:
+            result = await sim.run_battle(
+                Scripted(["Growl", "Transform"]),
+                Scripted(["False Swipe", "Leech Seed"]),
+                format="gen4customgame",
+                p1_team=p1,
+                p2_team=p2,
+                seed=1,
+                request_state=(False, False),
+                allow_unverified_tiers=True,
+            )
+        assert result.p1.winner == result.p2.winner
+
+    asyncio.run(run())

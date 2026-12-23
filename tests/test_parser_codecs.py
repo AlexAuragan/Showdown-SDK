@@ -4,15 +4,21 @@
 import pytest
 
 from showdown_sdk.classes.parser import (
+    AbilityEvent,
     MalformedProtocolError,
+    MoveEvent,
     PokemonIdent,
     ProtocolAnnotation,
+    ProtocolContext,
     ProtocolMessage,
     parse_condition,
+    parse_move_group,
     parse_move_origin,
     parse_pokemon_details,
     parse_pokemon_ident,
+    parse_protocol_message,
 )
+from showdown_sdk.exceptions import UnhandledEventError
 from showdown_sdk.models.pokemon import MajorStatus, Stat, Status
 from showdown_sdk.models.sdk import SourceType
 
@@ -119,6 +125,62 @@ def test_parse_move_origin_mirror_move() -> None:
     assert source is not None
     assert source.type is SourceType.MOVE
     assert source.name == "Mirror Move"
+
+
+def test_move_group_classifies_ability_end_using_in_group_start() -> None:
+    messages = tuple(
+        parse_protocol_message(line)
+        for line in (
+            "|move|p1a: Ditto|Transform|p2a: Regigigas",
+            "|-start|p1a: Ditto|ability: Slow Start",
+            "|-end|p1a: Ditto|Slow Start|[silent]",
+        )
+    )
+    context = ProtocolContext()
+
+    events = parse_move_group("p1", 1, messages, context)
+
+    abilities = [
+        (event.ability, event.active)
+        for event in events
+        if isinstance(event, AbilityEvent)
+    ]
+    assert abilities == [("Slow Start", True), ("Slow Start", False)]
+    # The caller commits the group's events once, after parsing succeeds.
+    assert context.active_ability_states == {}
+    assert context.known_ability_states == {}
+
+
+def test_move_group_failure_leaves_protocol_context_untouched() -> None:
+    messages = tuple(
+        parse_protocol_message(line)
+        for line in (
+            "|move|p1a: Ditto|Transform|p2a: Regigigas",
+            "|-start|p1a: Ditto|ability: Slow Start",
+            "|-bogus|p1a: Ditto",
+        )
+    )
+    context = ProtocolContext()
+
+    with pytest.raises(UnhandledEventError):
+        parse_move_group("p1", 1, messages, context)
+
+    assert context.active_ability_states == {}
+    assert context.known_ability_states == {}
+
+
+def test_move_group_ignores_nothing_message() -> None:
+    messages = tuple(
+        parse_protocol_message(line)
+        for line in (
+            "|move|p1a: Magikarp|Splash|p1a: Magikarp",
+            "|-nothing",
+        )
+    )
+
+    events = parse_move_group("p1", 1, messages, ProtocolContext())
+
+    assert [type(event) for event in events] == [MoveEvent]
 
 
 def test_copy_stat_changes() -> None:

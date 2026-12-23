@@ -43,7 +43,11 @@ from showdown_sdk.classes.parser.protocol import (
     parse_protocol_message,
     require_arguments,
 )
-from showdown_sdk.exceptions import ParserStateError
+from showdown_sdk.exceptions import (
+    InvalidActionError,
+    ObsoleteRequestIdError,
+    ParserStateError,
+)
 from showdown_sdk.models.sdk import BattleState
 
 if TYPE_CHECKING:
@@ -263,11 +267,18 @@ class BattleParser(MessageParser):
     def _parse_available_events(self, player_id: str | None) -> list[BaseEvent]:
         completed: list[BaseEvent] = []
         while self.next_unparsed_message < len(self.raw_history):
-            start = self.next_unparsed_message
             try:
                 result = self.parse_next(player_id)
-            except Exception:
-                self.next_unparsed_message = start + 1
+            except (InvalidActionError, ObsoleteRequestIdError):
+                # A rejected choice is a valid protocol outcome carried by an
+                # exception. Consume the |error| line so callers that treat
+                # the error can keep receiving messages. Any other failure
+                # leaves the parser at the failing message.
+                if (
+                    self.raw_history[self.next_unparsed_message].command
+                    == "error"
+                ):
+                    self.next_unparsed_message += 1
                 raise
 
             if result is None:
