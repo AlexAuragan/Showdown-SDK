@@ -472,7 +472,8 @@ class LocalSimulator:
                                     + f"sdk_winner={result.winner!r} "
                                     + f"sim_winner={end['winner']!r} "
                                     + f"sdk_turns={result.move_count} "
-                                    + f"sim_turns={end['turns']} " + context
+                                    + f"sim_turns={end['turns']} "
+                                    + context
                                 )
                             results.append(result)
                         return LocalBattleResult(

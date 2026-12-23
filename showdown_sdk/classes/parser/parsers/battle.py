@@ -269,7 +269,7 @@ class BattleParser(MessageParser):
         while self.next_unparsed_message < len(self.raw_history):
             try:
                 result = self.parse_next(player_id)
-            except (InvalidActionError, ObsoleteRequestIdError):
+            except InvalidActionError, ObsoleteRequestIdError:
                 # A rejected choice is a valid protocol outcome carried by an
                 # exception. Consume the |error| line so callers that treat
                 # the error can keep receiving messages. Any other failure

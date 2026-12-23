@@ -172,10 +172,7 @@ def test_move_group_failure_leaves_protocol_context_untouched() -> None:
 def test_move_group_ignores_nothing_message() -> None:
     messages = tuple(
         parse_protocol_message(line)
-        for line in (
-            "|move|p1a: Magikarp|Splash|p1a: Magikarp",
-            "|-nothing",
-        )
+        for line in ("|move|p1a: Magikarp|Splash|p1a: Magikarp", "|-nothing")
     )
 
     events = parse_move_group("p1", 1, messages, ProtocolContext())
